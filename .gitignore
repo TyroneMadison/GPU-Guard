@@ -1,0 +1,14 @@
+# Build output (compiled locally with BUILD.bat)
+GPU-Guardian.exe
+*.exe
+
+# Diagnostics and monitoring data
+gpu-diagnostics/
+*.dmp
+flight-recorder*.csv
+*_collect.ps1
+07-*-cap-result.txt
+
+# Windows cruft
+Thumbs.db
+desktop.ini
