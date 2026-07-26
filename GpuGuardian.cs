@@ -365,7 +365,7 @@ namespace GpuGuardian
                 string scriptPath = Path.Combine(dataFolder, "_collect.ps1");
                 File.WriteAllText(scriptPath, COLLECTOR);
                 RunHidden("powershell.exe", "-NoProfile -ExecutionPolicy Bypass -File \"" + scriptPath + "\"", 120000);
-                result = "Diagnostics collected into the gpu-diagnostics folder. Send that folder to Claude if anything recurs.";
+                result = "Diagnostics collected: event logs, dxdiag, GPU state, copies of the latest crash dumps, and a crash summary are in the gpu-diagnostics folder. Send that folder to Claude if anything recurs.";
             }
             catch (Exception ex) { result = "Collection problem: " + ex.Message; }
             try
@@ -445,6 +445,32 @@ if (Test-Path 'C:\Windows\Minidump') {
 if (Test-Path 'C:\Windows\LiveKernelReports') {
   Get-ChildItem 'C:\Windows\LiveKernelReports' -Recurse -Filter *.dmp -ErrorAction SilentlyContinue |
     Select-Object FullName, Length, LastWriteTime | Out-File (Join-Path $out '09b-livekernelreports-listing.txt')
+}
+$md = New-Item -ItemType Directory -Force -Path (Join-Path $out 'minidumps')
+if (Test-Path 'C:\Windows\Minidump') {
+  Get-ChildItem 'C:\Windows\Minidump' -Filter *.dmp -ErrorAction SilentlyContinue |
+    Sort-Object LastWriteTime -Descending | Select-Object -First 10 |
+    ForEach-Object { Copy-Item $_.FullName -Destination $md.FullName -ErrorAction SilentlyContinue }
+}
+$lk = New-Item -ItemType Directory -Force -Path (Join-Path $out 'livekernel-dumps')
+if (Test-Path 'C:\Windows\LiveKernelReports') {
+  Get-ChildItem 'C:\Windows\LiveKernelReports' -Recurse -Filter *.dmp -ErrorAction SilentlyContinue |
+    Where-Object { $_.Length -lt 250MB } |
+    Sort-Object LastWriteTime -Descending | Select-Object -First 5 |
+    ForEach-Object { Copy-Item $_.FullName -Destination $lk.FullName -ErrorAction SilentlyContinue }
+}
+$fr = Join-Path $out 'flight-recorder.csv'
+$sum = Join-Path $out 'crash-summary.txt'
+if (Test-Path $fr) {
+  $lost = @(Select-String -Path $fr -Pattern 'GPU is lost' -SimpleMatch -ErrorAction SilentlyContinue)
+  if ($lost.Count -gt 0) {
+    ('GPU-is-lost samples in flight recorder: ' + $lost.Count) | Out-File $sum
+    ('First seen: ' + $lost[0].Line.Split(',')[0]) | Out-File $sum -Append
+    ('Last seen:  ' + $lost[$lost.Count-1].Line.Split(',')[0]) | Out-File $sum -Append
+    'Meaning: the GPU fell off the PCIe bus, a hardware or connection level fault, not heat or power.' | Out-File $sum -Append
+  } else {
+    'No GPU-is-lost events found in the flight recorder log yet.' | Out-File $sum
+  }
 }
 ";
 
